@@ -1,0 +1,55 @@
+import http from 'http';
+import fs from 'fs';
+import { WebSocketServer } from 'ws';
+
+const PORT = 3001;
+
+const server = http.createServer((req, res) => {
+  fs.readFile('./public/index.html', (err, data) => {
+    if (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('Error loading index.html');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(data);
+  });
+});
+
+const wss = new WebSocketServer({ server });
+
+// Envía un mensaje JSON a todos los clientes conectados
+function broadcast(message) {
+  const payload = JSON.stringify(message);
+  wss.clients.forEach((client) => {
+    if (client.readyState === client.OPEN) {
+      client.send(payload);
+    }
+  });
+}
+
+wss.on('connection', (socket, req) => {
+  // 4. Obtener el username y anunciar que se unió
+  const username = new URL(req.url, 'http://localhost').searchParams.get(
+    'username',
+  );
+  broadcast({ type: 'system', text: `${username} joined` });
+
+  socket.on('message', (data) => {
+    try {
+      const { username, text } = JSON.parse(data.toString());
+      broadcast({ type: 'chat', username, text });
+    } catch (err) {
+      console.error('Invalid message received:', err.message);
+    }
+  });
+
+  
+   socket.on('close', () => {
+    broadcast({ type: 'system', text: `${username} left` });
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`Chat server running at http://localhost:${PORT}`);
+});
